@@ -1,18 +1,17 @@
-import os
 import re
 import time
+import asyncio
 import undetected_chromedriver as uc
-from telegram import Update
-from telegram.ext import Application, MessageHandler, filters, ContextTypes
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import TimeoutException, NoSuchElementException
 from selenium.webdriver.common.action_chains import ActionChains
+from telethon import TelegramClient, events
 
 # ================= CONFIGURATION =================
-TOKEN = "8799038643:AAFj1VaPJwE7Mso9_PWReNjDb9v7rn_4DKA"
-CHAT_ID_CIBLE = -1001992047801
+API_ID = 38537885
+API_HASH = '4ffb279a0f0893f8d84efe997cac272b'
+CHANNEL_USERNAME = 'stakecomhighrollers'
 CODE_PATTERN = re.compile(r"stake[A-Za-z0-9]{16}")
 
 # ================= INITIALISATION DRIVER =================
@@ -26,38 +25,40 @@ driver = uc.Chrome(options=options, version_main=146)
 
 print("✅ Chrome ouvert !")
 driver.get("https://stake.com")
+
 print("⏳ Connexion manuelle (90s)...")
 time.sleep(90)
+
 driver.get("https://stake.com/fr/settings/offers")
 time.sleep(10)
-# ================= FONCTION DE NAVIGATION + SOUMISSION =================
+
+# ================= FONCTION SOUMISSION =================
 def naviguer_et_soumettre(code_a_soumettre: str) -> bool:
     try:
-        # 5. INPUT CODE
-        print(f"⌨️ Recherche input code : {code_a_soumettre}")
+        print(f"⌨️ Input code : {code_a_soumettre}")
+
         input_code = WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((
-                By.CSS_SELECTOR, "[data-testid='bonus-code']"
-            ))
+            EC.presence_of_element_located((By.CSS_SELECTOR, "[data-testid='bonus-code']"))
         )
+
         driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", input_code)
         time.sleep(1)
-        driver.execute_script("arguments[0].value = '';", input_code)  # Clear JS
+
+        driver.execute_script("arguments[0].value = '';", input_code)
         input_code.send_keys(code_a_soumettre)
+
         time.sleep(1)
 
-        # 6. BOUTON SUBMIT
-        print("✅ Recherche bouton Redeem...")
         btn_submit = WebDriverWait(driver, 15).until(
-            EC.element_to_be_clickable((
-                By.CSS_SELECTOR, "[data-testid='bonus-code-submit']"
-            ))
+            EC.element_to_be_clickable((By.CSS_SELECTOR, "[data-testid='bonus-code-submit']"))
         )
+
         driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", btn_submit)
         time.sleep(0.5)
+
         ActionChains(driver).move_to_element(btn_submit).click().perform()
 
-        print(f"🟢 Code '{code_a_soumettre}' soumis !")
+        print(f"🟢 Code soumis : {code_a_soumettre}")
         time.sleep(3)
         return True
 
@@ -65,7 +66,7 @@ def naviguer_et_soumettre(code_a_soumettre: str) -> bool:
         print(f"❌ Erreur : {e}")
         try:
             driver.save_screenshot(f"debug_{int(time.time())}.png")
-            print("🔍 Screenshot sauvé")
+            print("📸 Screenshot sauvegardé")
         except:
             pass
         return False
@@ -74,23 +75,31 @@ def naviguer_et_soumettre(code_a_soumettre: str) -> bool:
 print("🧪 TEST 'toto'...")
 naviguer_et_soumettre("toto")
 
-# ================= BOT TELEGRAM =================
-async def principal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.message and update.message.chat.id == CHAT_ID_CIBLE:
-        texte = update.message.text
-        print(f"🎯 DROP : {texte[:100]}...")
+# ================= TELETHON =================
+client = TelegramClient('session_stake', API_ID, API_HASH)
 
-        match = CODE_PATTERN.search(texte)
-        if match:
-            code = match.group(0)
-            print(f"✅ CODE : {code}")
-            naviguer_et_soumettre(code)
+@client.on(events.NewMessage(chats=CHANNEL_USERNAME))
+async def handler(event):
+    message = event.message.message
 
-def main():
-    print(f"🤖 Bot actif sur {CHAT_ID_CIBLE}")
-    application = Application.builder().token(TOKEN).build()
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, principal))
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+    if not message:
+        return
+
+    print(f"📩 Message : {message[:100]}...")
+
+    match = CODE_PATTERN.search(message)
+    if match:
+        code = match.group(0)
+        print(f"🎯 CODE DETECTÉ : {code}")
+
+        # Thread pour éviter blocage
+        await asyncio.to_thread(naviguer_et_soumettre, code)
+
+# ================= MAIN =================
+async def main():
+    await client.start()
+    print(f"🤖 Écoute du canal @{CHANNEL_USERNAME}...")
+    await client.run_until_disconnected()
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
